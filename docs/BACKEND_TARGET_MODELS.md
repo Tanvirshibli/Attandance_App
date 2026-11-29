@@ -1,9 +1,9 @@
 # Backend Target Models (Final)
 
-Last updated: 2026-03-01  
+Last updated: 2026-11-29  
 Scope: final structures for `new_attendance_requests`, `new_attendance_devices`, and new `face_registration_android` so Android app + ZKTeco ADMS can run on the same backend.
 
-Implementation update (2026-03-05): mobile APIs are now active in `pphl_erp` for face registration upsert/fetch and attendance request submit/list. The Android app now uses these endpoints in production flow.
+Implementation update (2026-03-05): mobile APIs are now active in `pphl_erp` for face registration upsert/fetch and attendance request submit/list. The Android app now uses these endpoints in production flow; punch routing follows the payload — see **Punch path update (2026-11-29)** under Integration Notes.
 
 ---
 
@@ -40,6 +40,12 @@ This table structure should remain aligned with your existing ERP migration and 
 | deleted_at | timestamp | Yes | NULL | INDEX (soft delete) | Soft delete |
 | created_at | timestamp | Yes | NULL | — | Laravel timestamp |
 | updated_at | timestamp | Yes | NULL | — | Laravel timestamp |
+| lateMinutes | int | Yes | NULL | — | Lateness computed from the shift window |
+| outsideWindow | boolean | No | false | — | Punch outside the shift window |
+| timeSource | varchar(20) | Yes | NULL | — | What produced the instants (`terminal`, `self_punch`, …) |
+| gpsAccuracyMeters | decimal(8,2) | Yes | NULL | — | Accuracy reported with the GPS fix |
+| integrityFlags | json | Yes | NULL | — | Clock/integrity flags recorded on write |
+| mirrored_at | timestamp | Yes | NULL | INDEX | Last successful day mirror in either direction; written without touching `updated_at` |
 
 ### Constraints
 - Unique: `(employeeId, attDate, requestType)` as `uq_attreq_emp_date_type`.
@@ -145,6 +151,12 @@ This is the new canonical table for Android face registration metadata and embed
 - `face_registration_android.zktecoPin` lets one employee identity be resolved both from mobile face verification and ZKTeco pin events.
 - Mobile check-in requests should write into `new_attendance_requests` with `requestType='self_punch'`, geo fields, and optional photo proof.
 - ZKTeco attendance requests also write into `new_attendance_requests` with `requestType='self_punch'`, but they aggregate daily punches differently from Android: the first same-day device punch is check-in and the last same-day device punch is check-out.
+
+### Punch path update (2026-11-29)
+
+- Punch routing follows the payload: a punch carrying biometric proof (face/fingerprint) tries the HRM submit endpoint first; a rejection (4xx) is final except a 404, which skips to the next candidate, and a 5xx or transport failure moves on to the ZKTeco one. A punch without proof goes to ZKTeco. Both paths land in `new_attendance_requests` as `requestType='self_punch'`.
+- The two backends mirror the day between themselves server-side (`POST /api/v1/integration/mobile-attendance-day`, span merge: earliest in / latest out), so a punch recorded on one side appears in the other without the app resending it.
+- Punch timestamps arrive as local wall-clock `Asia/Dhaka` strings without an offset, and the receiving server is the source of truth for the instant: a future punch is clamped to server time and reported as `effective` / `timeAdjusted` rather than refused. A punch within a few minutes of midnight can therefore land on the neighbouring `attDate` row.
 
 ---
 

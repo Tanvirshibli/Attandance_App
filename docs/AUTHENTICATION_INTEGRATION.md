@@ -1,6 +1,6 @@
 # Authentication & Mobile Attendance Integration
 
-Last updated: August 11, 2026
+Last updated: November 29, 2026
 
 ## Summary
 
@@ -26,16 +26,22 @@ The app uses a **dual-backend** integration aligned with PeoplesHRM:
 ### Punch write path and the server-side mirror (November 2026)
 
 - A punch POST goes to the **first base that answers**, and the order comes from the payload: a punch carrying
-  biometric proof (face/fingerprint) tries **HRM** first and falls through to ZKTeco only on a 404; a punch
-  without proof goes to the ZKTeco attendance base.
+  biometric proof (face/fingerprint) tries **HRM** (the `hrm`/`bhrm` base) first. A **rejection (4xx) is shown to
+  the officer**, except a **404**, which only means the host does not serve the endpoint and moves to the next
+  candidate; a **5xx or a transport failure** also moves on to the ZKTeco attendance base. A punch without proof
+  goes to the ZKTeco attendance base.
 - The two backends now **mirror the day between themselves** (`POST /api/v1/integration/mobile-attendance-day`,
   span merge: earliest in / latest out, idempotent), so a punch stored in one appears in the other without the
   app resending anything. The merged list above is unchanged.
 - Both backends run `Asia/Dhaka` and the app sends local wall-clock timestamps without an offset — that is the
   supported contract. A future build may send UTC (`Z`); nothing breaks if it does.
 - The server is the source of truth for the punch instant: HRM clamps a future `self_punch` to server time and
-  answers `effective.timeAdjusted` (ignored by current builds), and ZKTeco does the same for its own writes, so
-  an "Update Check Out" may land a few minutes earlier than the phone showed.
+  answers `effective` / `timeAdjusted` (ignored by current builds), and ZKTeco does the same for its own writes,
+  so an "Update Check Out" may land a few minutes earlier than the phone showed. The app has no retry queue, so a
+  punch refused with a 4xx is lost — which is why the servers clamp a clock-skewed punch instead of refusing it.
+- **Near midnight:** the day row follows the same offset-less clock (`attDate` on HRM, `request_date` on ZKTeco),
+  so a punch taken within a few minutes of midnight can land on the neighbouring day. That is a documented
+  consequence of the timestamp contract — the app does not move the row the server returns.
 
 ## Backend endpoints
 
@@ -49,6 +55,8 @@ The app uses a **dual-backend** integration aligned with PeoplesHRM:
 | GET | `/api/v1/logout?token=...` | Logout |
 | GET | `/api/v1/mobile/face-registration` | Optional face fetch |
 | POST | `/api/v1/mobile/face-registration` | Face upsert + `zktecoPin` |
+| GET | `/api/v1/mobile/attendance-requests` | Punch list (merged with ZKTeco, see above) |
+| POST | `/api/v1/mobile/attendance-requests` | Self punch carrying biometric proof — tried first |
 
 ### pphl_erp biometric endpoints (build 9038)
 
@@ -73,10 +81,10 @@ Signatures are ECDSA `SHA256withECDSA` (DER, base64) over the UTF-8 nonce;
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/api/v1/mobile/attendance-requests?employee_id=` | List employee records |
-| POST | `/api/v1/mobile/attendance-requests` | Check-in/out self punch |
+| POST | `/api/v1/mobile/attendance-requests` | Check-in/out self punch (proof-less; fallback for biometric) |
 
 POST body includes `employee_id` (canonical `employees.id`), `direction`, `attDate` (local `yyyy-MM-dd`), geo fields, and device metadata. Build 9038 adds `biometric_method` (`face` | `fingerprint`) and, for fingerprint, `biometric_authorization_id` from
-`POST /api/v1/mobile/biometric-punch-authorization`.
+`POST /api/v1/mobile/biometric-punch-authorization`. The body is the same on both bases, but only HRM validates and consumes that proof — ZKTeco accepts the punch without checking it, which is why a proof-carrying punch tries HRM first.
 
 Face embeddings are **not** sent to zkteco; they remain on pphl_erp only.
 

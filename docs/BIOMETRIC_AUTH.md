@@ -190,10 +190,10 @@ endpoint-config key prefix `biometric.`), the same family as
 | DELETE | `/api/v1/mobile/biometric-credentials/{credentialId}` | JWT | Revoke |
 | PUT | `/api/v1/mobile/biometric-preferences` | JWT | `{login:{face,fingerprint}, checkin:{face,fingerprint}}` |
 
-The punch itself is still the existing ZKTeco
-`POST /api/v1/mobile/attendance-requests`, now carrying
-`biometric_method: "face" | "fingerprint"` and, for fingerprint,
-`biometric_authorization_id`.
+A punch carries `biometric_method: "face" | "fingerprint"` and, for fingerprint,
+`biometric_authorization_id`. A proof-carrying punch is submitted to **HRM first** (only HRM
+validates the proof) and moves on to the ZKTeco attendance base on a 5xx or transport failure;
+a punch without proof goes to ZKTeco. Both land in `new_attendance_requests` as `self_punch`.
 
 ---
 
@@ -297,11 +297,12 @@ deployment:
 | shift-window prose | Passed through verbatim — it already names the shift, the anchor time and the grace deadline |
 
 "Server is unreachable. Please try again later." is reserved for a real HTTP
-5xx or a TLS handshake failure. A 4xx is returned immediately and never falls
-through to ZKTeco: the ZKTeco BFF accepts a bare punch and would answer 201,
-turning a refused biometric into a phantom success. Only a 5xx or a transport
-failure advances to the next candidate, and each attempt logs its url, status
-and message for field diagnosis.
+5xx or a TLS handshake failure. A rejection (4xx) is returned immediately and is
+not replayed against ZKTeco: the ZKTeco BFF accepts a bare punch and would answer
+201, turning a refused biometric into a phantom success. The one exception is a
+**404**, which only means the host does not serve the endpoint and the next
+candidate is tried. A 5xx or a transport failure also advances to the next
+candidate, and each attempt logs its url, status and message for field diagnosis.
 
 ---
 
