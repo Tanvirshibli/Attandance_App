@@ -32,6 +32,9 @@ class AppPermissions {
   static const String salesOrderCreate = 'salesOrder.create';
   static const String salesOrderRead = 'salesOrder.read';
 
+  // --- POS orders (invoice / challan) --------------------------------------
+  static const String posOrderRead = 'posOrder.read';
+
   // --- Live bird orders -----------------------------------------------------
   static const String liveBirdOrderCreate = 'liveBirdOrder.create';
   static const String liveBirdOrderRead = 'liveBirdOrder.read';
@@ -80,6 +83,7 @@ class AppPermissions {
     prInfoRead,
     salesOrderCreate,
     salesOrderRead,
+    posOrderRead,
     liveBirdOrderCreate,
     liveBirdOrderRead,
     liveBirdOrderAll,
@@ -113,6 +117,14 @@ class AppPermissions {
     'vehicles': <String>[vehiclesRead],
     'tracking': <String>[trackingRead],
     'marketing': <String>[farmsRead, marketsRead, dealerRead],
+
+    // Sales info hosts the sales report, the POS invoice/challan entry and the
+    // post-booking action. It stays visible while the user holds *any* of the
+    // three so a booking-only user keeps their button; each block inside the
+    // screen then checks its own permission. Scope (whose sales) is decided
+    // server-side by HRM, never here.
+    'sales': <String>[salesOrderRead, salesOrderCreate, posOrderRead],
+    'posOrders': <String>[posOrderRead],
   };
 
   /// Permission required to *create* within each app module.
@@ -159,6 +171,10 @@ class AppPermissions {
         return 'view vehicles';
       case 'tracking':
         return 'use geo tracking';
+      case 'sales':
+        return 'view sales';
+      case 'posOrders':
+        return 'view POS orders';
       case 'farm':
         return 'create farms';
       case 'dealer':
