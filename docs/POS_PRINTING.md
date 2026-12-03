@@ -1,3 +1,22 @@
+> **Routed through HRM since 2026-12-03.** These screens are restricted to sales
+> people and depot in-charges. The app no longer calls the sales host; every
+> request goes to HRM (`/api/v1/mobile/sales/pos/*`) with the HRM bearer token,
+> and HRM applies the `posOrder.read` permission plus the caller's sales scope
+> before forwarding to the sales application. See
+> `pphl_erp/docs/MOBILE_SALES_POS_PROXY.md`.
+>
+> What changed in practice:
+>
+> - **Sales person** sees only orders where he is the sales person, across all
+>   depots.
+> - **Depot in-charge** sees every order in his depot(s), including orders
+>   booked by people who have since transferred out â€” and never those people's
+>   other-depot orders.
+> - **Everyone else** has no Sales info tile and gets 403 from every route.
+> - The depot dropdown sends `sectorName`; a depot outside the caller's set is
+>   refused rather than silently ignored.
+> - The public `/api/public/feed-orders/pos*` endpoints still exist for older
+>   installed builds but are no longer used by this code.
 # POS Invoice / POS Challan printing
 
 Approved feed orders from the sales app can be previewed and printed on a

@@ -231,3 +231,24 @@ Tracked as a backend follow-up in [PERMISSION_ACCESS_CONTROL.md §8](./PERMISSIO
 | `test/stage2_screen_build_test.dart` (+2) | A markets-only grant shows one tab, not three; no grants shows the empty state. |
 
 Suite: **237 passing, 0 failing** at the time of writing.
+## Sales & POS (mobile app)
+
+| Permission | What it gates | Where it is enforced |
+| --- | --- | --- |
+| `salesOrder.read` | Sales report + sales-person picker | `EmployeeServicesHubScreen._visibleTiles` (tile), `SalesInfoScreen._load` (report block), HRM route guard |
+| `salesOrder.create` | "Post booking" action | `SalesInfoScreen` FAB, `PostBookingScreen` |
+| `posOrder.read` | POS orders, POS invoice, POS challan, printing | `SalesInfoScreen._load` (POS card), `PosService` (all calls), HRM route guard |
+
+These three are seeded by HRM migration
+`2026_12_03_000002_seed_sales_mobile_permissions`. A permission is necessary but
+not sufficient: the user also needs a **sales scope** â€” see
+`pphl_erp/docs/MOBILE_SALES_POS_PROXY.md`.
+
+Differences from the modules above:
+
+- The hub tile is gated on **any** of the three, so a booking-only user keeps
+  the screen while the report and POS blocks stay hidden.
+- The app's check is cosmetic. The real gate is the HRM permission middleware;
+  a tampered build still gets 403.
+- The scope (whose sales) is never computed on the device. `sales_scope` from
+  `get-my-info` only decides whether to render a depot picker.

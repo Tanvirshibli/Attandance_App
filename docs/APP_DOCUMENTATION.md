@@ -3,6 +3,12 @@
 > **Single Source of Truth** — Last updated: March 8, 2026  
 > This document describes the complete architecture, every feature, all files, data flows, security mechanisms, and implementation details of the PPHL Attendance System Flutter Android app.
 
+> December 3, 2026 sales & POS access control (v2.5.7-beta.1+9041): the **Sales info** tile, the sales report and the POS Invoice / POS Challan screens are now restricted to **sales people** and **depot in-charges**.
+> â€¢ HRM owns three permissions â€” `salesOrder.read`, `salesOrder.create`, `posOrder.read` â€” seeded by a migration and assignable through the existing role screens. The tile appears when the user holds any of the three, so a booking-only user keeps "Post booking" while the report and POS blocks stay hidden.
+> â€¢ Every sales request is **re-routed through HRM** (`/api/v1/mobile/sales/*`) with the HRM bearer token. The app no longer calls the sales host, whose POS endpoints were guard-free.
+> â€¢ Scope is server-derived: a **sales person** (employee flagged `isSalesPerson` on the facility form) sees only his own sales across all depots; a **depot in-charge** (role `Depot In-Charge` + depots in *Organization access â†’ Sectors*) sees every sale whose **order depot** is his â€” including orders booked by people who have since transferred out, and never those people's other-depot sales. Everyone else gets 403.
+> â€¢ `get-my-info` now carries `user.sales_scope`, used only to decide what to render (the depot in-charge gets a sales-person picker; the server decides the data).
+> â€¢ Full contract: `pphl_erp/docs/MOBILE_SALES_POS_PROXY.md` and `pphl_account-laravel/docs/INTEGRATION_POS_API.md`. Printing flow: `docs/POS_PRINTING.md`.
 > Authentication note: Login is integrated with backend `pphl_erp` via `POST /api/v1/a/login`. See `docs/AUTHENTICATION_INTEGRATION.md` for setup and API details.
 
 > March 5, 2026 update: Face registration and attendance records are now backend-synced. Face data is persisted in backend `face_registration_android` and hydrated into app memory on login/profile fetch. Attendance check-in/check-out submits to backend `new_attendance_requests`, and attendance screens now show backend `requested` records. Any older local-only notes in this file are superseded by this update and `docs/AUTHENTICATION_INTEGRATION.md`.
