@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/sales_models.dart';
+import '../models/sales_scope.dart';
+import '../models/app_permissions.dart';
 import '../services/auth_service.dart';
+import '../services/permission_service.dart';
 import '../services/sales_service.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/ui/ui.dart';
@@ -35,6 +38,16 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
   SalesPersonSalesData? _data;
   int? _employeeId;
   int _moduleIndex = 0;
+
+  /// What HRM says this user may see. Display-only; the server re-derives it.
+  SalesScope _scope = SalesScope.none;
+  bool _canReadReport = false;
+  bool _canViewPos = false;
+
+  /// Depot in-charge only: the sales people with orders in his depots.
+  List<SalesPersonOption> _persons = const [];
+  int? _selectedPersonId;
+  bool _isLoadingPersons = false;
 
   TabController? _tabController;
 
@@ -116,29 +129,70 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
       _error = null;
     });
 
+    final permissions = PermissionService.instance;
     final profile = await _authService.getCurrentUserProfile();
-    final employeeId = profile?.canonicalEmployeeId ?? 0;
-    final eligibility = await _salesService.checkEligibility(
-      profile?.canonicalEmployeeId,
-    );
+    final scope = profile?.salesScope ?? SalesScope.none;
+
+    final canReadReport = permissions.can(AppPermissions.salesOrderRead) &&
+        scope.canReadReport;
+    final canViewPos = permissions.can(AppPermissions.posOrderRead);
 
     if (!mounted) return;
 
-    if (!eligibility.success) {
+    setState(() {
+      _scope = scope;
+      _canReadReport = canReadReport;
+      _canViewPos = canViewPos;
+      _employeeName = profile?.name;
+    });
+
+    if (!canReadReport) {
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    if (!await _salesService.isSalesEnabled()) {
       setState(() {
         _isLoading = false;
-        _error = eligibility.message;
+        _isEligible = false;
+        _unavailableReason = SalesProfile.featureDisabled;
       });
       return;
     }
 
-    final eligible = eligibility.data?.isEligible ?? false;
-    if (!eligible) {
+    // A depot in-charge opens somebody else's numbers, so he picks the person
+    // first. A sales person always sees his own report and skips the picker.
+    if (scope.showPersonPicker) {
+      await _loadPersons();
+
+      if (!mounted) return;
+
+      if (_selectedPersonId == null) {
+        setState(() {
+          _isLoading = false;
+          _isEligible = false;
+          _data = null;
+        });
+        return;
+      }
+
       setState(() {
-        _isEligible = false;
-        _unavailableReason = eligibility.data?.unavailableReason;
-        _employeeName = eligibility.data?.employeeName ?? profile?.name;
+        _isEligible = true;
+        _unavailableReason = null;
+        _employeeId = _selectedPersonId;
+      });
+
+      await _loadSales();
+      return;
+    }
+
+    final employeeId = profile?.canonicalEmployeeId ?? 0;
+
+    if (employeeId <= 0) {
+      setState(() {
         _isLoading = false;
+        _isEligible = false;
+        _unavailableReason = SalesProfile.notOnList;
       });
       return;
     }
@@ -147,12 +201,43 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
       _isEligible = true;
       _unavailableReason = null;
       _employeeId = employeeId;
-      _employeeName = eligibility.data?.employeeName ?? profile?.name;
     });
 
     await _loadSales();
   }
 
+  /// Loads the sales-person picker for a depot in-charge (or an admin).
+  Future<void> _loadPersons() async {
+    setState(() => _isLoadingPersons = true);
+
+    final result = await _salesService.fetchSalesPersons();
+
+    if (!mounted) return;
+
+    setState(() {
+      _isLoadingPersons = false;
+      _persons = result.data ?? const <SalesPersonOption>[];
+
+      // Keep the current choice when it is still offered, otherwise default to
+      // the first person so the screen never sits on an empty picker.
+      final stillListed = _persons.any((p) => p.employeeId == _selectedPersonId);
+      if (!stillListed) {
+        _selectedPersonId = _persons.isNotEmpty ? _persons.first.employeeId : null;
+      }
+    });
+  }
+
+  Future<void> _onPersonChanged(int? employeeId) async {
+    if (employeeId == null || employeeId == _selectedPersonId) return;
+
+    setState(() {
+      _selectedPersonId = employeeId;
+      _employeeId = employeeId;
+      _data = null;
+    });
+
+    await _loadSales();
+  }
   Future<void> _loadSales() async {
     if (_employeeId == null) return;
 
@@ -235,7 +320,9 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
       // Posting does not depend on the sales-team list — only the performance
       // report does. The module's feature flag (endpoint config) is the only
       // gate here, and PostBookingScreen re-checks it before submitting.
-      floatingActionButton: _unavailableReason != SalesProfile.featureDisabled
+      floatingActionButton: PermissionService.instance
+              .can(AppPermissions.salesOrderCreate) &&
+          _unavailableReason != SalesProfile.featureDisabled
           ? FloatingActionButton.extended(
               onPressed: _openPostMenu,
               backgroundColor: AppColors.primary,
@@ -256,7 +343,25 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
               subtitle: _employeeName ?? 'Your sales performance',
             ),
           ),
-          SliverToBoxAdapter(
+          if (_scope.showPersonPicker)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.gutter,
+                  AppSpace.sm,
+                  AppSpace.gutter,
+                  0,
+                ),
+                child: _SalesPersonPicker(
+                  persons: _persons,
+                  selectedId: _selectedPersonId,
+                  loading: _isLoadingPersons,
+                  onChanged: _onPersonChanged,
+                ),
+              ),
+            ),
+          if (_canViewPos)
+            SliverToBoxAdapter(),          SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.gutter, AppSpace.sm, AppSpace.gutter, 0),
@@ -295,6 +400,37 @@ class _SalesInfoScreenState extends State<SalesInfoScreen>
               ),
             ),
           ),
+          if (!_canReadReport)
+            SliverFillRemaining(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: AppEmptyState(
+                    icon: Icons.lock_outline,
+                    title: 'Sales access not assigned',
+                    subtitle:
+                        'Sales figures and POS documents are limited to sales '
+                        'people and depot in-charges. Ask your HR admin to grant '
+                        'the sales permission and your sales scope.',
+                  ),
+                ),
+              ),
+            )
+          else if (_scope.showPersonPicker && !_isLoadingPersons && _persons.isEmpty)
+            SliverFillRemaining(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: AppEmptyState(
+                    icon: AppIcons.inbox,
+                    title: 'No sales in your depots',
+                    subtitle:
+                        'No approved sales were found for the depots assigned to '
+                        'your account.',
+                  ),
+                ),
+              ),
+            ),
           if (_isLoading)
             const SliverFillRemaining(
               child: Center(child: CircularProgressIndicator()),
@@ -819,6 +955,79 @@ class _DetailTile extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sales-person picker for a depot in-charge.
+///
+/// The list is scoped server-side to people with approved orders in the
+/// caller's depots, and those orders â€” not the person's current posting â€” are
+/// what makes someone appear. Selecting one shows that person's report
+/// restricted to the same depots.
+class _SalesPersonPicker extends StatelessWidget {
+  const _SalesPersonPicker({
+    required this.persons,
+    required this.selectedId,
+    required this.loading,
+    required this.onChanged,
+  });
+
+  final List<SalesPersonOption> persons;
+  final int? selectedId;
+  final bool loading;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      accent: AppColors.mSales,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Sales person', style: AppType.bodyStrong),
+          const SizedBox(height: 2),
+          Text(
+            'Only sales booked in your depots are shown.',
+            style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: LinearProgressIndicator(minHeight: 2),
+            )
+          else
+            InputDecorator(
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  value: persons.any((p) => p.employeeId == selectedId)
+                      ? selectedId
+                      : null,
+                  isExpanded: true,
+                  hint: Text('Select a sales person', style: AppType.body),
+                  items: persons
+                      .map(
+                        (person) => DropdownMenuItem<int>(
+                          value: person.employeeId,
+                          child: Text(
+                            person.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.body,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: onChanged,
+                ),
+              ),
+            ),
         ],
       ),
     );

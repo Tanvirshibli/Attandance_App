@@ -1,4 +1,5 @@
 import 'face_registration_data.dart';
+import 'sales_scope.dart';
 
 class AuthUserProfile {
   const AuthUserProfile({
@@ -21,6 +22,7 @@ class AuthUserProfile {
     this.roles = const [],
     this.isAdmin = false,
     this.isSuperAdmin = false,
+    this.salesScope = SalesScope.none,
   });
 
   final String name;
@@ -69,6 +71,11 @@ class AuthUserProfile {
   /// [parseAdminFlag]'s problem, not the caller's.
   final bool isAdmin;
   final bool isSuperAdmin;
+
+  /// Which slice of the sales/POS surface this user may see, as resolved by
+  /// HRM. Display-only: every sales route re-derives the same scope on the
+  /// server, so a modified payload cannot widen access.
+  final SalesScope salesScope;
 
   /// HRM sends `isAdmin` / `isSuperAdmin` as `"1"` / `"0"`, and the web client
   /// reads them with `Boolean(parseInt(v))`. Replicate that exactly, and treat
@@ -221,6 +228,10 @@ class AuthUserProfile {
       isAdmin: parseAdminFlag(json['isAdmin'] ?? json['is_admin']),
       isSuperAdmin:
           parseAdminFlag(json['isSuperAdmin'] ?? json['is_super_admin']),
+      salesScope: SalesScope.fromJson(
+        json['sales_scope'],
+        roles: _roleNames(json),
+      ),
     );
   }
 
