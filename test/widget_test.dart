@@ -89,7 +89,48 @@ void main() {
       expect(find.text('Attendance report'), findsOneWidget);
       expect(find.text('Leave'), findsOneWidget);
       expect(find.text('Payments'), findsOneWidget);
+
+      // Sales info is gated: it carries the sales report, the POS invoice /
+      // challan entry and post-booking, all of which the client restricted to
+      // sales people and depot in-charges.
+      expect(find.text('Sales info'), findsNothing);
+    });
+  });
+
+  group('EmployeeServicesHubScreen — sales access', () {
+    testWidgets('salesOrder.read alone reveals Sales info', (tester) async {
+      await pumpHub(tester);
+      expect(find.text('Sales info'), findsNothing);
+
+      await grantAndSettle(tester, const ['salesOrder.read']);
+
       expect(find.text('Sales info'), findsOneWidget);
+    });
+
+    testWidgets('posOrder.read alone reveals Sales info', (tester) async {
+      // A sales person who prints POS documents needs the POS permission even
+      // when the performance report is not part of his job.
+      await pumpHub(tester);
+      await grantAndSettle(tester, const ['posOrder.read']);
+
+      expect(find.text('Sales info'), findsOneWidget);
+    });
+
+    testWidgets('salesOrder.create alone keeps booking reachable', (tester) async {
+      // The client asked to keep "Post booking" available to whoever could
+      // already use it, while the report and POS parts stay restricted.
+      await pumpHub(tester);
+      await grantAndSettle(tester, const ['salesOrder.create']);
+
+      expect(find.text('Sales info'), findsOneWidget);
+    });
+
+    testWidgets('an unrelated permission does not reveal Sales info',
+        (tester) async {
+      await pumpHub(tester);
+      await grantAndSettle(tester, const ['leave.read', 'vehicles.read']);
+
+      expect(find.text('Sales info'), findsNothing);
     });
   });
 
