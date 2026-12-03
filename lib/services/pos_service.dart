@@ -5,34 +5,57 @@ import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 import '../models/api_result.dart';
 import '../models/pos_models.dart';
+import 'auth_service.dart';
 import 'endpoint_config_service.dart';
 
-/// Public sales-API client for POS Invoice / POS Challan data.
+/// POS Invoice / POS Challan data, fetched through the HRM gateway.
 ///
-/// The endpoints are guard-free by design (`/api/public/feed-orders/pos...`),
-/// so no auth header is sent and no session is required.
+/// These screens are restricted to sales people and depot in-charges. The
+/// phone holds an HRM token only, and HRM is the component that decides what
+/// this user may see: it checks the `posOrder.read` permission, derives a
+/// sales scope from the user's HR record, and then calls the sales application
+/// on the phone's behalf.
+///
+/// Calling the sales host directly would bypass all of that, which is why the
+/// old guard-free `/api/public/feed-orders/pos` paths are no longer used here.
 class PosService {
-  PosService({EndpointConfigService? configService, http.Client? client})
-      : _configService = configService ?? EndpointConfigService.instance,
+  PosService({
+    EndpointConfigService? configService,
+    AuthService? authService,
+    http.Client? client,
+  })  : _configService = configService ?? EndpointConfigService.instance,
+        _authService = authService ?? AuthService(),
         _client = client ?? http.Client();
 
   final EndpointConfigService _configService;
+  final AuthService _authService;
   final http.Client _client;
 
-  static const Map<String, String> _headers = {
-    'Accept': 'application/json',
-    'User-Agent': 'PPHLAttendance/2.6 (Android; Flutter)',
-  };
+  static const String _userAgent = 'PPHLAttendance/2.6 (Android; Flutter)';
 
-  String get _base =>
-      AppConfig.salesApiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  String get _hrmBase =>
+      AppConfig.backendApiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
   Future<String> _url(String key, String fallbackPath) async {
-    return (await _configService.resolveUrl(key)) ?? '$_base$fallbackPath';
+    final resolved = await _configService.resolveUrl(key);
+    if (resolved != null && resolved.isNotEmpty) return resolved;
+
+    return '$_hrmBase$fallbackPath';
+  }
+
+  Future<Map<String, String>> _headers() async {
+    final token = await _authService.getToken();
+
+    return {
+      'Accept': 'application/json',
+      'User-Agent': _userAgent,
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
   }
 
   Future<ApiResult<PosOrdersPage>> getOrders({
-    String? sector,
+    String? sectorName,
+    String? salesPerson,
     String? category,
     int? categoryId,
     int? subCategoryId,
@@ -47,7 +70,12 @@ class PosService {
       'limit': '$limit',
     };
 
-    if (sector != null && sector.trim().isNotEmpty) query['sector'] = sector.trim();
+    if (sectorName != null && sectorName.trim().isNotEmpty) {
+      query['sectorName'] = sectorName.trim();
+    }
+    if (salesPerson != null && salesPerson.trim().isNotEmpty) {
+      query['salesPerson'] = salesPerson.trim();
+    }
     if (category != null && category.trim().isNotEmpty) {
       query['category'] = category.trim();
     }
@@ -58,7 +86,7 @@ class PosService {
     if (endDate != null) query['endDate'] = _dateOnly(endDate);
 
     final url = Uri.parse(
-      await _url('sales.pos.orders', '/api/public/feed-orders/pos'),
+      await _url('sales.pos.orders', '/api/v1/mobile/sales/pos/orders'),
     ).replace(queryParameters: query);
 
     final decoded = await _getJson(url);
@@ -92,7 +120,7 @@ class PosService {
 
   Future<ApiResult<PosOrderDetail>> getOrder(int id) async {
     final url = Uri.parse(
-      await _url('sales.pos.order', '/api/public/feed-orders/pos/$id'),
+      await _url('sales.pos.order', '/api/v1/mobile/sales/pos/orders/$id'),
     );
 
     final decoded = await _getJson(url);
@@ -112,7 +140,7 @@ class PosService {
 
   Future<ApiResult<List<PosSector>>> getSectors() async {
     final url = Uri.parse(
-      await _url('sales.pos.sectors', '/api/public/feed-order-sectors'),
+      await _url('sales.pos.sectors', '/api/v1/mobile/sales/pos/sectors'),
     );
 
     return _getList(url, PosSector.fromJson, 'Could not load sales points.');
@@ -120,7 +148,7 @@ class PosService {
 
   Future<ApiResult<List<PosCategory>>> getCategories() async {
     final url = Uri.parse(
-      await _url('sales.pos.categories', '/api/public/feed-order-categories'),
+      await _url('sales.pos.categories', '/api/v1/mobile/sales/pos/categories'),
     );
 
     return _getList(url, PosCategory.fromJson, 'Could not load categories.');
@@ -152,8 +180,26 @@ class PosService {
 
   Future<ApiResult<Map<String, dynamic>>> _getJson(Uri url) async {
     try {
-      final response =
-          await _client.get(url, headers: _headers).timeout(const Duration(seconds: 30));
+      final response = await _client
+          .get(url, headers: await _headers())
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 401) {
+        return ApiResult.fail(
+          'Your session has expired. Please sign in again.',
+          statusCode: 401,
+        );
+      }
+
+      if (response.statusCode == 403) {
+        // HRM answers 403 when the user has no permission or no sales scope.
+        // The server's own wording is more useful than a generic message.
+        final message = _messageOf(response.body);
+        return ApiResult.fail(
+          message ?? 'You do not have access to sales orders.',
+          statusCode: 403,
+        );
+      }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return ApiResult.fail(
@@ -179,6 +225,18 @@ class PosService {
     } catch (error) {
       return ApiResult.fail('Network error: $error');
     }
+  }
+
+  static String? _messageOf(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['message'] != null) {
+        return decoded['message'].toString();
+      }
+    } catch (_) {
+      // Not JSON — fall through to the caller's default wording.
+    }
+    return null;
   }
 
   static String _dateOnly(DateTime date) {

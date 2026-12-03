@@ -389,6 +389,62 @@ class SalesService {
     }
   }
 
+  /// The sales people a depot in-charge may open, as resolved by HRM.
+  ///
+  /// The list comes from the orders themselves, not from the current HR
+  /// posting, so a person who transferred out of a depot still appears for as
+  /// long as that depot holds his sales.
+  Future<ApiResult<List<SalesPersonOption>>> fetchSalesPersons() async {
+    if (useDemoData) {
+      return ApiResult.ok(const <SalesPersonOption>[
+        SalesPersonOption(employeeId: 1, name: 'Demo Sales Person'),
+      ]);
+    }
+
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) {
+      return ApiResult.fail('Please login to continue.');
+    }
+
+    final url = await _configService.resolveUrl('sales.persons') ??
+        '${AppConfig.backendApiBaseUrl}/api/v1/mobile/sales/persons';
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse(url),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+              'User-Agent': 'PPHLAttendance/2.6 (Android; Flutter)',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return ApiResult.fail(
+          'Could not load sales people (${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+        return ApiResult.fail('Invalid sales-people response.');
+      }
+
+      final people = (decoded['data'] as List)
+          .whereType<Map>()
+          .map((entry) => SalesPersonOption.fromJson(Map<String, dynamic>.from(entry)))
+          .where((person) => person.employeeId > 0)
+          .toList();
+
+      return ApiResult.ok(people);
+    } catch (error) {
+      return ApiResult.fail('Network error: $error');
+    }
+  }
+
   Future<ApiResult<SalesPersonSalesData>> getSalesPersonSales({
     required int employeeId,
     required DateTime fromDate,
@@ -405,9 +461,19 @@ class SalesService {
       );
     }
 
-    final base = await _salesApiBase();
+    // Routed through HRM, which applies the caller's permission and sales
+    // scope before calling the sales application. The app no longer holds a
+    // sales credential, and the old guard-free report endpoint is no longer
+    // the path used here.
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) {
+      return ApiResult.fail('Please login to continue.');
+    }
+
     final fmt = DateFormat('yyyy-MM-dd');
-    final uri = Uri.parse('$base/$employeeId').replace(
+    final base = await _configService.resolveUrl('sales.person.report') ??
+        '${AppConfig.backendApiBaseUrl}/api/v1/mobile/sales/person/$employeeId/sales';
+    final uri = Uri.parse(base).replace(
       queryParameters: {
         'from_date': fmt.format(fromDate),
         'to_date': fmt.format(toDate),
@@ -420,14 +486,23 @@ class SalesService {
             uri,
             headers: {
               'Accept': 'application/json',
-              'User-Agent': 'PPHLAttendance/2.2 (Android; Flutter)',
+              'Authorization': 'Bearer $token',
+              'User-Agent': 'PPHLAttendance/2.6 (Android; Flutter)',
             },
           )
           .timeout(const Duration(seconds: 30));
 
+      if (response.statusCode == 403) {
+        return ApiResult.fail(
+          'You do not have access to this sales report.',
+          statusCode: 403,
+        );
+      }
+
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return ApiResult.fail(
           'Could not load sales (${response.statusCode}).',
+          statusCode: response.statusCode,
         );
       }
 

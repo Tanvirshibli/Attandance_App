@@ -306,6 +306,23 @@ class EndpointConfigService {
           backend: 'sales',
         ),
         'sales.eligibility': ep('GET', '/api/get-sales-employee-list', 'hrm'),
+        // Sales report + POS invoice/challan are served by HRM, which applies
+        // the caller's roles/permissions and sales scope before calling the
+        // sales application. See docs/POS_PRINTING.md.
+        'sales.persons': ep('GET', '/api/v1/mobile/sales/persons', 'hrm'),
+        'sales.person.report': ep(
+          'GET',
+          '/api/v1/mobile/sales/person/{employeeId}/sales',
+          'hrm',
+        ),
+        'sales.pos.sectors': ep('GET', '/api/v1/mobile/sales/pos/sectors', 'hrm'),
+        'sales.pos.categories': ep(
+          'GET',
+          '/api/v1/mobile/sales/pos/categories',
+          'hrm',
+        ),
+        'sales.pos.orders': ep('GET', '/api/v1/mobile/sales/pos/orders', 'hrm'),
+        'sales.pos.order': ep('GET', '/api/v1/mobile/sales/pos/orders/{id}', 'hrm'),
         'sales.personSales': EndpointDefinition(
           method: 'GET',
           url: '$sales/api/sales-person-sales',
