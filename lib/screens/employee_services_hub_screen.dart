@@ -58,6 +58,7 @@ class EmployeeServicesHubScreen extends StatelessWidget {
         label: 'Sales info',
         color: AppColors.mSales,
         screen: const SalesInfoScreen(),
+        moduleKey: 'sales',
       ),
       _ServiceTileData(
         icon: AppIcons.vehicles,

@@ -129,6 +129,29 @@ class SalesProfile {
   static const notOnList = 'not_on_list';
 }
 
+/// One entry of the sales-person picker a depot in-charge sees.
+///
+/// The list is derived by HRM from the orders in the caller's depots, so a
+/// person who has since left that depot still appears while his sales remain.
+class SalesPersonOption {
+  const SalesPersonOption({
+    required this.employeeId,
+    required this.name,
+  });
+
+  final int employeeId;
+  final String name;
+
+  factory SalesPersonOption.fromJson(Map<String, dynamic> json) {
+    final id = _toInt(json['employeeId'] ?? json['employee_id']);
+
+    return SalesPersonOption(
+      employeeId: id,
+      name: (json['employeeName'] ?? json['employee_name'] ?? '').toString(),
+    );
+  }
+}
+
 class SalesPersonEmployee {
   const SalesPersonEmployee({
     required this.inputId,

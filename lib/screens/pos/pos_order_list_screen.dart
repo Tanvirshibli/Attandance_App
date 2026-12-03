@@ -86,7 +86,7 @@ class _PosOrderListScreenState extends State<PosOrderListScreen> {
     }
 
     final result = await _service.getOrders(
-      sector: _sector?.name,
+      sectorName: _sector?.name,
       categoryId: _category?.categoryId,
       subCategoryId: _category?.subCategoryId,
       childCategoryId: _category?.childCategoryId,
