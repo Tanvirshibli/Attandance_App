@@ -3,7 +3,7 @@
 **Last updated:** October 10, 2026  
 **Audience:** External sales backend team · pphl_erp (HRM) · ZKTeco Mobile App API admins  
 **App:** `Attandance_App` (Flutter)  
-**Status:** **Sales Info reporting and Post booking (feed) create are live** against `https://sales.peoplesitsolution.online` when `USE_SALES_DEMO_DATA=false` (default). **Chick booking posting is temporarily disabled** — `module: 'chicks'` is rejected client-side (UI hidden + `createBookingPersonBook` fails closed) until the deployment-wide `sales.chicksBooking.enabled` feature flag is on; the `POST /api/booking-person-books` contract is unchanged. **Post sale entry is temporarily disabled in the app** — the `POST /api/sales-person-sales` contract below is unchanged and kept dormant for reintegration. **Auth-wise payment POST** is live when `payment.enabled` is on. HRM loan/payslip screens still demo by default (`USE_PAYMENT_DEMO_DATA=true`).
+**Status:** **Sales Info reporting and Post booking (feed) create are live** against `https://bsales.pphl.online` when `USE_SALES_DEMO_DATA=false` (default). **Chick booking posting is temporarily disabled** — `module: 'chicks'` is rejected client-side (UI hidden + `createBookingPersonBook` fails closed) until the deployment-wide `sales.chicksBooking.enabled` feature flag is on; the `POST /api/booking-person-books` contract is unchanged. **Post sale entry is temporarily disabled in the app** — the `POST /api/sales-person-sales` contract below is unchanged and kept dormant for reintegration. **Auth-wise payment POST** is live when `payment.enabled` is on. HRM loan/payslip screens still demo by default (`USE_PAYMENT_DEMO_DATA=true`).
 
 ---
 
@@ -18,7 +18,7 @@
 
 
 Sales reporting base URL (override): `--dart-define=SALES_API_BASE_URL=http://host:port`  
-Default: `https://sales.peoplesitsolution.online`
+Default: `https://bsales.pphl.online`
 
 ZKTeco dashboard (**Settings → Mobile App API**) can override endpoint URLs and feature flags without an app rebuild:
 
@@ -482,7 +482,7 @@ Enable `feature.payment.enabled` for the live auth-wise Payments report (HRM pay
 **Rules**
 
 - **No auth** — open GET; path id = logged-in `canonicalEmployeeId`.
-- Same host default as Sales: `https://sales.peoplesitsolution.online`.
+- Same host default as Sales: `https://bsales.pphl.online`.
 - App config key: `payment.authWise` (base path without trailing id).
 - Feature gate: ZKTeco `feature.payment.enabled` / app `payment.enabled` (**must be on**).
 - App pre-check: `GET /api/payment-setup-data` — logged-in `canonicalEmployeeId` must appear in `employeeList[].employeeId` before calling the report.
@@ -552,7 +552,7 @@ Runbook when a booking fails:
    (`column "bookingPersonEmployeeId" does not exist` for a skipped migration).
 3. Fingerprint the deployed code with a validation-only POST (creates nothing): a body with no
    `bookingPerson` replies 422 whose `errors` must **not** contain `bookingPerson` (it did before
-   the change). Verified 2026-10-07 against `sales.peoplesitsolution.online` — the new code is
+   the change). Verified 2026-10-07 against `bsales.pphl.online` — the new code is
    deployed, only the migration was missing.
 
 ### C.1 Create auth-wise payment (Post receive)

@@ -279,7 +279,7 @@ class _PostSaleScreenState extends State<PostSaleScreen> {
               title: 'Post sale',
               subtitle: demo
                   ? 'Demo mode — enable live sales to post to server'
-                  : 'Submit order to sales.peoplesitsolution.online',
+                  : 'Submit order to bsales.pphl.online',
             ),
           ),
           SliverPadding(

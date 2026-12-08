@@ -25,7 +25,7 @@ class AppConfig {
   /// `--dart-define=SALES_API_BASE_URL=...`.
   static const String salesApiBaseUrl = String.fromEnvironment(
     'SALES_API_BASE_URL',
-    defaultValue: 'https://sales.peoplesitsolution.online',
+    defaultValue: 'https://bsales.pphl.online',
   );
 
   /// Transport / fleet fleet API. Override with

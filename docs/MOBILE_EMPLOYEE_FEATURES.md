@@ -60,7 +60,7 @@ Geo tracking turns on automatically once these are granted (`GeoTrackingService.
 | Mess deposit | HRM `GET /api/v1/mess-deposit-employee` | **Demo default** / live ready |
 | Compensation | HRM `GET /api/v1/facility-employee` | **Demo default** / live ready |
 | Sales eligibility | HRM `GET /api/get-sales-employee-list` | **Wired** |
-| Sales person report | Sales `GET /api/sales-person-sales/{employeeId}?from_date=&to_date=` (no auth) | **Live** (default host `https://sales.peoplesitsolution.online`; requires ZKTeco `sales.enabled=true`) |
+| Sales person report | Sales `GET /api/sales-person-sales/{employeeId}?from_date=&to_date=` (no auth) | **Live** (default host `https://bsales.pphl.online`; requires ZKTeco `sales.enabled=true`) |
 | Auth-wise payments | Sales host `GET /api/auth-wise-payments/{employeeId}?from_date=&to_date=` (no auth) | **Live** (requires ZKTeco `payment.enabled=true`) |
 | Vehicles list | Transport `GET /api/get-vehicle-active-list` (no auth) | **Live** (requires ZKTeco `vehicle.enabled=true`) |
 | Vehicle maintenance | Transport `GET /api/get-vehicle-m-history/{id}` (no auth) | **Live** |

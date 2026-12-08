@@ -168,7 +168,7 @@ Install the ABI that matches the device (prefer `app-arm64-v8a-release.apk`). Do
 | `API_BASE_URLS` | Auth fallback list (comma-separated) |
 | `ATTENDANCE_API_BASE_URLS` | Attendance fallback list |
 | `USE_SALES_DEMO_DATA` | `false` (default) → live person-sales report; `true` → demo reporting |
-| `SALES_API_BASE_URL` | Sales host (default `https://sales.peoplesitsolution.online`) |
+| `SALES_API_BASE_URL` | Sales host (default `https://bsales.pphl.online`) |
 | `USE_PAYMENT_DEMO_DATA` | `true` (default) → Payments demo UI; `false` → live HRM payment APIs |
 | `UPDATE_MANIFEST_URL` | GitHub raw manifest URL (default: ciphercall/rocket-launcher); set via `github.env` at build time |
 | `UPDATE_CHECK_ENABLED` | `true` (default) → OTA gate on cold start; `false` to skip (dev) |
