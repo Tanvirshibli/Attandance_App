@@ -5,6 +5,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// would hide rows on every screen at once, and a wrong date boundary would
 /// silently drop today's visits. These pin the logic the six lists share.
 void main() {
+  group('marketingTextMatches', () {
+    test('a blank query passes every row', () {
+      expect(marketingTextMatches('', const ['Rahman Poultry']), isTrue);
+      expect(marketingTextMatches('   ', const []), isTrue);
+    });
+
+    test('matches case-insensitively on any value', () {
+      expect(marketingTextMatches('rahman', const ['Rahman Poultry']), isTrue);
+      expect(marketingTextMatches('POULTRY', const ['Rahman Poultry']), isTrue);
+      expect(marketingTextMatches('017', const [null, '01712345678']), isTrue);
+    });
+
+    test('skips blanks and nulls, and misses when nothing contains the query', () {
+      expect(marketingTextMatches('xyz', const [null, '', '   ']), isFalse);
+      expect(marketingTextMatches('farm', const ['Rahman Poultry']), isFalse);
+    });
+  });
+
   group('MarketingDateRange presets', () {
     // A Wednesday, so the week preset has days on both sides of it.
     final now = DateTime(2026, 3, 11, 9, 30);

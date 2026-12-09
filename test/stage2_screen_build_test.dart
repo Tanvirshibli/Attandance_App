@@ -121,14 +121,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(tester.takeException(), isNull);
-    // The module card is gone: "Farms" is now only the tab label, and the
-    // second heading the old card drew no longer exists.
+    // Each tab is now the full list itself: the tab labels remain the only
+    // place the module names appear as headings, and the landing carries a
+    // search field instead of a preview card with a View-all pill.
     expect(find.text('Farms'), findsOneWidget);
     expect(find.text('Dealers'), findsOneWidget);
     expect(find.text('Markets'), findsOneWidget);
-    // The pinned bar is what replaced the card's inline action row.
+    expect(find.byType(TextField), findsWidgets);
+    // The pinned bar keeps Create; the duplicate View-all pill is removed.
     expect(find.text('Add farm'), findsOneWidget);
-    expect(find.text('All farms'), findsOneWidget);
+    expect(find.text('All farms'), findsNothing);
   });
 
   testWidgets('the marketing hub tabs switch to the dealer module', (tester) async {
@@ -142,7 +144,7 @@ void main() {
 
     // The farm tab is selected first, so the pinned action bar names it.
     expect(find.text('Add farm'), findsOneWidget);
-    expect(find.text('All farms'), findsOneWidget);
+    expect(find.text('All farms'), findsNothing);
 
     await tester.tap(find.text('Dealers'));
     await tester.pump();
@@ -150,7 +152,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Add dealer'), findsOneWidget);
-    expect(find.text('All dealers'), findsOneWidget);
+    expect(find.text('All dealers'), findsNothing);
     expect(find.text('Add farm'), findsNothing);
   });
 
