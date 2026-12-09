@@ -302,6 +302,21 @@ After publishing build **N**:
 
 ---
 
+## December 9, 2026 Update (v2.5.8+132) — main channel
+
+**Sales reconnected; Farms, Dealers and Markets tabs open on the full searchable list. Promoted to production, force update.**
+
+> Published `2.5.8+132` (tag `v2.5.8-build132`, built from `728a484`). Both APKs verified by download: the arm64 asset's size (67441576) and SHA-256 (`a15740f8…`) match the manifest, `versionName=2.5.8`, raw codes `2132`/`1132` normalise to `132`, and the APK bakes the **prod** manifest URL with no beta path.
+
+Promotes the `2.5.8-beta.2+12010` beta build. The pubspec was moved to the prod band (`2.5.8+131`) for this release and the build script bumped it to `132`; it now returns to the beta line at `2.5.9-beta.1+12011`, so the next beta is not withheld as older than the shipped `12010`.
+
+- Sales host repointed from the dead `https://sales.peoplesitsolution.online` to `https://bsales.pphl.online`, fixing Sales Info and Post sale. Production had been on `2.5.7+131`, which predates the fix.
+- Each marketing hub tab lands on the full searchable list — search, the existing status/type/area filter bar and `AppCard` rows — and the duplicate All farms / All dealers / All markets screens and the View-all pill are gone.
+
+> Publisher note: the prod inbox held `2.5.7+131` (the live release), not a stale build; it was still refreshed from `build/app/outputs` and hash-verified before publishing.
+
+---
+
 ## December 9, 2026 Update (v2.5.8-beta.2+12010) — beta channel
 
 **Farms, Dealers and Markets tabs open on the full searchable list.**
