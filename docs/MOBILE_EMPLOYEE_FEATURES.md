@@ -137,9 +137,9 @@ Details: `docs/POS_PRINTING.md`.
 
 ### Tabbed marketing hub (v2.3.0+93)
 
-- **Farms, Dealers and Markets** is a three-tab page (Farms opens first) rather than three stacked cards; each tab shows one module's up-to-5 recent records
+- **Farms, Dealers and Markets** is a three-tab page (Farms opens first); each tab lands on that module's full searchable list
 - **Follow-ups** stays as a tile below the tabs, reachable from all three
-- Create and View all are **icon + text pills** ("Add farm" / "All farms", and so on) instead of icon-only squares with tooltips
+- Create is an **icon + text pill** ("Add farm" / "Add dealer" / "Add market") instead of an icon-only square with a tooltip; the old View-all pill is gone because each tab is the list
 - Party detail's **Post a visit** and **New follow-up** are pills as well, replacing a full-width button beside a 48 dp icon square
 - New shared UI component `AppPillButton` (44 dp min height, filled or tonal)
 - See [FARM_DEALER_MOBILE.md](FARM_DEALER_MOBILE.md#hub-layout)
@@ -199,8 +199,8 @@ markets, the visits and follow-ups tabs of a farm/dealer, the party list inside 
 - Dimensions: **status** and **search** on every list; **type** (party type, product type, visit or survey type)
   where the entity has one; **date** (`All / Today / This week / This month / Custom` with an inclusive custom
   range); **area** (the employee's `ZoneScope` zones) where the rows carry a zone.
-- Farms and dealers share one list widget, so a locked entry point (the hub's `All farms` / `All dealers` tiles)
-  keeps its type through `Clear all` and does not report it as an active filter.
+- Farms and dealers share one row widget (`lib/widgets/marketing_list_rows.dart`); every hub tab offers type as a
+  normal filter dimension rather than a locked one.
 - Filtering is client-side over the payload each screen already holds — no list endpoint paginates and none
   supports a date range or a visit type, so no refetch happens on a filter change (the visit list still sends
   `status` to the endpoint because it always did).

@@ -418,19 +418,19 @@ Column
 ├── TabBar                      (unchanged)
 ├── Expanded
 │   └── TabBarView              ← every remaining pixel
-│       └── per tab: _RecordGrid (GridView.builder, scrolls on its own)
-└── bottomNavigationBar: _HubActionBar  ← Add … / All … / Follow-ups, pinned
+│       └── per tab: _listFor (CustomScrollView: search, filter bar, rows)
+└── bottomNavigationBar: _HubActionBar  ← Add … / Follow-ups, pinned
 ```
 
-- The `_HubGroupCard`, the five-row preview lists and the fixed `268 dp` tab body are all gone. They existed only to fit three stacked cards on one screen, and the five-row cap was why "View all" was a mandatory second tap for anything longer.
-- **Delegate**: `SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, childAspectRatio: 0.68, spacing: AppSpace.sm)`. Max-cross-axis rather than a fixed count, so it is two columns on a 1080-wide phone and three or four on a tablet — the same width-driven behaviour as the services hub. The ratio moved 0.78 → 0.68 in v2.5.3-beta.1+9036 so a cover photo fits the tile header without squeezing the text below it.
-- **Each cell** is an `InkWell` over a card with the module-colour left rail, the record name (2 lines, ellipsis), a secondary line, and a status chip for parties. Tapping opens the same `PartyDetailScreen` / `MarketDetailScreen` the old preview rows did. When the record has uploads, its first photo fills the tile header as a 2.4:1 `MarketingCover` (count badge when there is more than one); the tinted icon row is the fallback for records with no photos.
-- **Scroll + refresh** belong to the grid, so `RefreshIndicator` wraps each tab's `GridView` instead of the page. Loading, error and empty states *replace* the grid rather than sitting inside it, so each fills its tab instead of floating in an empty scroll area.
-- **List size**: `limit: 200` (API cap 500) instead of the default 100 — a grid is only worth having with more rows than that. Zone narrowing still runs in Dart *after* the fetch, never as a server-side `zone_id`.
-- **Action bar**: Create / View-all move out of the cards into a `SafeArea` bar under the tabs. An `AnimatedBuilder` on the `TabController` re-labels them on swipe, so the pills name the tab actually on screen. Follow-ups joins that bar as an `AppIconTile` — it belongs to no single tab and must stay reachable from all three, but it no longer costs a row of grid height.
+- **Each tab's landing is the full list**, not a preview card: a search field (with the voice mic), the tab's filter bar (status / type / area), and `AppCard` rows — the layout the removed "All farms" / "All dealers" / "All markets" screens used. Those separate screens are gone; the tab is the list.
+- **Search narrows the pool client-side** on submit (the field's arrow or the keyboard action), matching the old list screens' interaction without spending a request. Each tab keeps its own query and filters, so narrowing Dealers does not follow the officer onto Markets.
+- **Rows** are `MarketingPartyRow` / `MarketingMarketRow` (`lib/widgets/marketing_list_rows.dart`): a thumb or tinted icon, the record name, a secondary line and a status chip for parties. Tapping opens the same `PartyDetailScreen` / `MarketDetailScreen` as before.
+- **Scroll + refresh** belong to the tab's `CustomScrollView`, so `RefreshIndicator` wraps the list and `_loadRecords` refreshes all three pools. Loading, error and empty states replace the list; a filtered or searched dead end offers `Clear filters`, which also clears the query.
+- **List size**: `limit: 200` (API cap 500) instead of the default 100. Zone narrowing still runs in Dart *after* the fetch, never as a server-side `zone_id`.
+- **Action bar**: only **Create** and **Follow-ups** remain. The old **View-all** pill was removed because it opened a second copy of the list the tab now shows. An `AnimatedBuilder` on the `TabController` re-labels Create on swipe; Follow-ups joins the bar as an `AppIconTile`, reachable from all three tabs.
 - **Pill labels flex.** `AppPillButton`'s label is `Flexible` + ellipsis, not a fixed-size `Text`. Sharing a row on a narrow handset previously overflowed by 4.5–15 px; the old card layout dodged that with a `Wrap`, which a pinned bar cannot use.
 
-> **Why a `Column` and not a `CustomScrollView`.** The page has no scrolling content left — header, note, tab bar and action bar are all fixed, and the only scrollable is the grid inside `TabBarView`. A `TabBarView` also needs a bounded height, which `Expanded` supplies and a sliver would not.
+> **Why a `Column` and not a `CustomScrollView`.** The page has no scrolling content left — header, note, tab bar and action bar are all fixed, and the only scrollable is each tab's list inside `TabBarView`. A `TabBarView` also needs a bounded height, which `Expanded` supplies and a sliver would not.
 
 ### Earlier layout (v2.3.0+93)
 
@@ -438,13 +438,13 @@ One `TabController` drove a `TabBar` plus a fixed-height `TabBarView`, both insi
 
 ### Pill actions (unchanged since v2.3.0+93)
 
-The Create and View-all buttons were icon-only 36 dp squares whose meaning came from a tooltip. They are **icon + text pills** built from `AppPillButton`:
+The Create buttons were icon-only 36 dp squares whose meaning came from a tooltip. They are **icon + text pills** built from `AppPillButton`:
 
 | Where | Label |
 |---|---|
-| Farms tab | **Add farm** / **All farms** |
-| Dealers tab | **Add dealer** / **All dealers** |
-| Markets tab | **Add market** / **All markets** |
+| Farms tab | **Add farm** |
+| Dealers tab | **Add dealer** |
+| Markets tab | **Add market** |
 | Party detail | **Post a visit** (filled) / **New follow-up** (tonal) |
 
 `AppPillButton` lives in `lib/widgets/ui/app_pill_button.dart`:
