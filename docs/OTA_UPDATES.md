@@ -302,6 +302,18 @@ After publishing build **N**:
 
 ---
 
+## December 9, 2026 Update (v2.5.8-beta.2+12009) — beta channel
+
+**Sales reconnected to the live sales server.**
+
+> Published `2.5.8-beta.2+12009` (tag `v2.5.8-beta.2-build12009-beta`, built from `600b545`). Beta is not forced; production stays at `2.5.7+131`. Verified by download: the arm64 asset's size (67441584) and SHA-256 (`698156c7…`) match the manifest, `versionName=2.5.8-beta.2`, raw codes `14009`/`13009` normalise to `12009`, and the APK bakes the **beta** manifest URL with the new sales host — the retired `sales.peoplesitsolution.online` is absent from the binary.
+
+- Sales host repointed from `https://sales.peoplesitsolution.online` (no longer answers) to `https://bsales.pphl.online` in `AppConfig.salesApiBaseUrl`, so Sales Info's zone list and person-sales report work again. Post sale's subtitle shows the new host. The value stays a `--dart-define=SALES_API_BASE_URL` override for tunnel/demo builds. No API contract change (`600b545`).
+
+> Publisher note: published two-step (build-only, hash-verify, publish-only) so the beta inbox could be checked against the build output before upload — inbox hashes equalled build-output hashes for both ABIs.
+
+---
+
 ## November 26, 2026 Update (v2.5.7+131) — main channel
 
 **The whole POS module shows no prices; a refused biometric punch names its real reason. Promoted to production, force update.**
