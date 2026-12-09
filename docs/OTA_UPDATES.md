@@ -302,6 +302,18 @@ After publishing build **N**:
 
 ---
 
+## December 9, 2026 Update (v2.5.8-beta.2+12010) — beta channel
+
+**Farms, Dealers and Markets tabs open on the full searchable list.**
+
+> Published `2.5.8-beta.2+12010` (tag `v2.5.8-beta.2-build12010-beta`, built from `728a484`). Beta is not forced; production stays at `2.5.7+131`. Verified by download: the arm64 asset's size (67441584) and SHA-256 (`fe4c73ed…`) match the manifest, `versionName=2.5.8-beta.2`, raw codes `14010`/`13010` normalise to `12010`, and the APK bakes the **beta** manifest URL.
+
+- Each hub tab now lands on that module's full list — search field (voice mic + arrow), the existing status/type/area filter bar, and `AppCard` rows — replacing the top-5 preview card. Search narrows the already-loaded, zone-scoped pool client-side, per tab.
+- The duplicate `PartyListScreen` / `MarketListScreen` are removed, along with the View-all pill (each tab is the list). Row markup moved to `lib/widgets/marketing_list_rows.dart`; Create and Follow-ups remain.
+- `flutter analyze` clean on the changed files; 63 targeted marketing/hub tests pass.
+
+---
+
 ## December 9, 2026 Update (v2.5.8-beta.2+12009) — beta channel
 
 **Sales reconnected to the live sales server.**
