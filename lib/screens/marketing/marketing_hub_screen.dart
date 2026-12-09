@@ -1,3 +1,4 @@
+import 'package:animate_do/animate_do.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -9,23 +10,23 @@ import '../../services/permission_service.dart';
 import '../../services/zone_scope_service.dart';
 import '../../utils/marketing_filters.dart';
 import '../../widgets/marketing_filter_bar.dart';
-import '../../widgets/marketing_photo_widgets.dart';
+import '../../widgets/marketing_list_rows.dart';
 import '../../widgets/ui/ui.dart';
+import '../../widgets/voice_input_field.dart';
 import 'farm_form_screen.dart';
 import 'followup_form_screen.dart';
 import 'market_detail_screen.dart';
 import 'market_form_screen.dart';
-import 'market_list_screen.dart';
 import 'party_detail_screen.dart';
 import 'party_form_screen.dart';
-import 'party_list_screen.dart';
 
 /// Farms, Dealers and Markets.
 ///
-/// One full-screen grid per tab, with the active tab's Create / View-all actions
-/// pinned to the bottom so the grid gets every remaining pixel. The page itself
-/// does not scroll — each grid does — which is why the body is a plain `Column`
-/// rather than a `CustomScrollView`.
+/// One full-screen list per tab, with the active tab's Create action and the
+/// Follow-ups tile pinned to the bottom. Each tab's landing is the full list —
+/// search, the tab's filter bar and the record rows — rather than a preview
+/// card; the separate "All farms" / "All dealers" / "All markets" screens it
+/// used to link to were removed once they became identical to this.
 class MarketingHubScreen extends StatefulWidget {
   const MarketingHubScreen({super.key});
 
@@ -37,7 +38,7 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
     with TickerProviderStateMixin {
   final MarketingService _service = MarketingService();
 
-  /// The API caps `limit` at 500 and defaults to 100. A grid is only worth
+  /// The API caps `limit` at 500 and defaults to 100. A full list is only worth
   /// having with more rows than that, and the lists are narrowed to the
   /// employee's zones client-side afterwards — a low server-side limit would cut
   /// the visible rows, not just the page size.
@@ -68,15 +69,22 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
   /// own; the area pill resolves it through the market the party sits in.
   Map<int, String> _marketDistricts = const {};
 
-  /// One filter state per tab key. Kept apart so narrowing the dealer grid
+  /// One filter state per tab key. Kept apart so narrowing the dealer list
   /// cannot follow the officer onto the markets tab (and back).
   final Map<String, MarketingFilters> _filtersByTab = {};
+
+  /// Per-tab search text and its controller, kept apart for the same reason the
+  /// filters are. The query is applied on submit, matching how the old "All …"
+  /// screens behaved; the pool is already loaded, so no request is spent.
+  final Map<String, TextEditingController> _searchControllers = {};
+  final Map<String, String> _searchTextByTab = {};
+
   String? _farmsError;
   String? _dealersError;
   String? _marketsError;
 
   /// The three record tabs and everything that varies between them, so a tab
-  /// cannot be hidden without its grid, action bar and controller staying in
+  /// cannot be hidden without its list, action bar and controller staying in
   /// step. See [_visibleTabs] for the permission filter.
   ///
   /// `final`, not `const`: `AppIcons.*` are getters, so an icon cannot be a
@@ -87,7 +95,6 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
       label: 'Farms',
       icon: AppIcons.farms,
       create: 'Add farm',
-      view: 'All farms',
       color: AppColors.accent,
     ),
     _TabAction(
@@ -95,7 +102,6 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
       label: 'Dealers',
       icon: AppIcons.store,
       create: 'Add dealer',
-      view: 'All dealers',
       color: AppColors.primary,
     ),
     _TabAction(
@@ -103,7 +109,6 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
       label: 'Markets',
       icon: AppIcons.store,
       create: 'Add market',
-      view: 'All markets',
       color: AppColors.secondary,
     ),
   ];
@@ -143,6 +148,9 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
   @override
   void dispose() {
     PermissionService.instance.removeListener(_onPermissionsChanged);
+    for (final controller in _searchControllers.values) {
+      controller.dispose();
+    }
     _tabController.dispose();
     super.dispose();
   }
@@ -324,17 +332,6 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
     }
   }
 
-  void _viewAllFor(int index) {
-    switch (_tabs[index].key) {
-      case 'farm':
-        _open(const PartyListScreen(initialPartyType: 'farm'));
-      case 'dealer':
-        _open(const PartyListScreen(initialPartyType: 'dealer'));
-      default:
-        _open(const MarketListScreen());
-    }
-  }
-
   /// Explains a locked action rather than silently swallowing the tap — the
   /// feature stays visible so the user can see it exists and ask for it.
   void _explainDenied(String tabKey) {
@@ -430,13 +427,13 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
                 ],
               ),
             ),
-            // The grid takes all the height the action bar does not need, and
-            // scrolls on its own. Tabs are still built lazily.
+            // Each tab's list takes all the height the action bar does not need
+            // and scrolls on its own. Tabs are still built lazily.
             Expanded(
               child: TabBarView(
                 controller: controller,
                 children: [
-                  for (final tab in tabs) _gridFor(tab),
+                  for (final tab in tabs) _listFor(tab),
                 ],
               ),
             ),
@@ -449,7 +446,6 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
               labels: tabs,
               permissions: permissions,
               onCreate: _createFor,
-              onViewAll: _viewAllFor,
               onDenied: _explainDenied,
               onFollowUps: () =>
                   _open(const FollowupFormScreen(showListMode: true)),
@@ -473,173 +469,299 @@ class _MarketingHubScreenState extends State<MarketingHubScreen>
     setState(() => _filtersByTab[tabKey] = filters);
   }
 
-  /// The grid for one tab, with that tab's filter bar above it.
-  ///
-  /// Kept as a lookup on the tab key rather than a positional list so filtering
-  /// the tabs cannot leave a grid paired with the wrong tab — the failure that a
-  /// `TabController(length: 3)` with two tabs would hide until someone swiped.
-  ///
-  /// Narrowing is client-side over the pool the hub already loaded: a refetch
-  /// would spend a request, reset the scroll position and, because the pool is
-  /// capped per type, could return a different set than the officer is looking
-  /// at. A filtered dead end gets its own label and a way out rather than the
-  /// "nothing recorded yet" copy.
-  Widget _gridFor(_TabAction tab) {
-    final filters = _filtersFor(tab.key);
+  TextEditingController _searchControllerFor(String tabKey) =>
+      _searchControllers.putIfAbsent(tabKey, () => TextEditingController());
 
-    List<Party> visibleParties(List<Party> source) => source
-        .where((p) =>
-            marketingStatusMatches(p.status, filters.status) &&
-            marketingTypeMatches(p.partyType, filters.type) &&
-            marketingAreaMatches(
-              zoneId: p.zoneId,
-              zoneName: p.zoneName,
-              district:
-                  p.marketId == null ? null : _marketDistricts[p.marketId],
-              area: filters.area,
-            ))
-        .toList();
+  void _applySearch(String tabKey) {
+    setState(
+      () => _searchTextByTab[tabKey] =
+          (_searchControllers[tabKey]?.text ?? '').trim(),
+    );
+  }
+
+  /// Clears both the filter bar and the search box for one tab, so the empty
+  /// state's way out cannot leave a query still narrowing the list.
+  void _clearNarrowing(String tabKey, MarketingFilters filters) {
+    _searchControllers[tabKey]?.clear();
+    setState(() {
+      _filtersByTab[tabKey] = filters.cleared;
+      _searchTextByTab[tabKey] = '';
+    });
+  }
+
+  Widget _searchFieldFor(_TabAction tab) {
+    final controller = _searchControllerFor(tab.key);
+    final isMarket = tab.key == 'market';
+    return TextField(
+      controller: controller,
+      onSubmitted: (_) => _applySearch(tab.key),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: isMarket ? 'Search markets' : 'Search name, phone, code…',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            VoiceMicButton(controller: controller),
+            IconButton(
+              icon: const Icon(Icons.arrow_forward_rounded),
+              onPressed: () => _applySearch(tab.key),
+            ),
+          ],
+        ),
+        filled: true,
+        fillColor: AppColors.surface,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
+
+  bool _matchesParty(Party party, MarketingFilters filters) =>
+      marketingStatusMatches(party.status, filters.status) &&
+      marketingTypeMatches(party.partyType, filters.type) &&
+      marketingAreaMatches(
+        zoneId: party.zoneId,
+        zoneName: party.zoneName,
+        district:
+            party.marketId == null ? null : _marketDistricts[party.marketId],
+        area: filters.area,
+      );
+
+  bool _matchesMarket(Market market, MarketingFilters filters) =>
+      marketingStatusMatches(market.status, filters.status) &&
+      marketingTypeListMatches(market.productTypes, filters.type) &&
+      marketingAreaMatches(
+        zoneId: market.zoneId,
+        zoneName: market.zoneName,
+        district: market.district,
+        area: filters.area,
+      );
+
+  /// Type choices for a tab, derived from the rows it loaded: a pill offering a
+  /// value nobody carries would only ever empty the list.
+  List<String> _typeOptionsFor(_TabAction tab) {
+    switch (tab.key) {
+      case 'farm':
+        return marketingDerivedOptions(_farms.map((p) => p.partyType));
+      case 'dealer':
+        return marketingDerivedOptions(_dealers.map((p) => p.partyType));
+      default:
+        return marketingDerivedOptions(_markets.expand((m) => m.productTypes));
+    }
+  }
+
+  /// The landing body for one tab: search, the tab's existing filter bar, then
+  /// the same rows the standalone "All …" screens used to show.
+  ///
+  /// Narrowing stays client-side over the pools [_loadRecords] already fetched
+  /// and zone-scoped, so a keystroke or a pill never costs a request or resets
+  /// the officer's scroll position.
+  Widget _listFor(_TabAction tab) {
+    final filters = _filtersFor(tab.key);
+    final query = _searchTextByTab[tab.key] ?? '';
+
+    Widget buildList({
+      required String? error,
+      required IconData icon,
+      required String emptyLabel,
+      required int count,
+      required bool narrowed,
+      required Widget Function(int index) rowAt,
+      required VoidCallback? onClear,
+    }) {
+      return RefreshIndicator(
+        onRefresh: _loadRecords,
+        color: tab.color,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.gutter, AppSpace.md, AppSpace.gutter, 0),
+                child: _searchFieldFor(tab),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.gutter, AppSpace.sm, AppSpace.gutter, 0),
+                child: MarketingFilterBar(
+                  filters: filters,
+                  dimensions: const [
+                    MarketingFilterDimension.status,
+                    MarketingFilterDimension.type,
+                    MarketingFilterDimension.area,
+                  ],
+                  options: {
+                    MarketingFilterDimension.status: _partyStatusOptions,
+                    MarketingFilterDimension.type: _typeOptionsFor(tab),
+                    MarketingFilterDimension.area: marketingAreaOptions(_scope),
+                  },
+                  onChanged: (next) => _applyFilters(tab.key, next),
+                ),
+              ),
+            ),
+            if (_loadingRecords)
+              const SliverFillRemaining(
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (error != null)
+              SliverFillRemaining(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.lg),
+                    child: AppEmptyState(
+                      icon: icon,
+                      title: 'Could not load',
+                      subtitle: error,
+                      tone: AppEmptyTone.error,
+                      // AppEmptyState takes a plain callback, so the async
+                      // reload is fire-and-forget here; it guards its own
+                      // setState.
+                      onRetry: () => _loadRecords(),
+                    ),
+                  ),
+                ),
+              )
+            else if (count == 0)
+              SliverFillRemaining(
+                // The clear action makes the column taller than the viewport on
+                // short screens, so let the sliver grow with it.
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.lg),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AppEmptyState(
+                          icon: icon,
+                          title: emptyLabel,
+                          subtitle: narrowed
+                              ? 'Nothing in your zones matches these filters.'
+                              : (_scope != null && !_scope!.isEmpty)
+                                  ? 'These zones have none recorded yet.'
+                                  : 'Tap Add to create the first one.',
+                        ),
+                        if (onClear != null)
+                          AppButton(
+                            label: 'Clear filters',
+                            icon: Icons.close_rounded,
+                            kind: AppButtonKind.secondary,
+                            expand: false,
+                            onPressed: onClear,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.xl),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => FadeInUp(
+                      delay: Duration(milliseconds: 30 * index),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: rowAt(index),
+                      ),
+                    ),
+                    childCount: count,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     switch (tab.key) {
       case 'farm':
-        return _filteredGrid(
-          tabKey: tab.key,
-          filters: filters,
-          statusOptions: _partyStatusOptions,
-          typeOptions: marketingDerivedOptions(_farms.map((p) => p.partyType)),
-          child: _RecordGrid<Party>(
-            color: tab.color,
-            icon: tab.icon,
-            emptyLabel: filters.isActive
-                ? 'No farms match these filters'
-                : 'No farms in your zones yet',
-            onClearFilters: filters.isActive
-                ? () => _applyFilters(tab.key, filters.cleared)
-                : null,
-            loading: _loadingRecords,
-            error: _farmsError,
-            scope: _scope,
-            onRetry: _loadRecords,
-            items: visibleParties(_farms),
-            itemBuilder: (party) => _PartyGridTile(
-              party: party,
-              color: tab.color,
-              statusColor: _statusColor,
-            ),
-            onTap: (party) => _open(
-              PartyDetailScreen(partyId: party.id, initialParty: party),
+        final parties = _farms
+            .where((p) =>
+                _matchesParty(p, filters) &&
+                marketingTextMatches(query, [p.displayName, p.phone, p.code]))
+            .toList();
+        final narrowed = filters.isActive || query.isNotEmpty;
+        return buildList(
+          error: _farmsError,
+          icon: tab.icon,
+          emptyLabel: narrowed
+              ? 'No farms match these filters'
+              : 'No farms in your zones yet',
+          count: parties.length,
+          narrowed: narrowed,
+          rowAt: (index) => MarketingPartyRow(
+            party: parties[index],
+            statusColor: _statusColor(parties[index].status),
+            onTap: () => _open(
+              PartyDetailScreen(
+                partyId: parties[index].id,
+                initialParty: parties[index],
+              ),
             ),
           ),
+          onClear: narrowed ? () => _clearNarrowing(tab.key, filters) : null,
         );
       case 'dealer':
-        return _filteredGrid(
-          tabKey: tab.key,
-          filters: filters,
-          statusOptions: _partyStatusOptions,
-          typeOptions:
-              marketingDerivedOptions(_dealers.map((p) => p.partyType)),
-          child: _RecordGrid<Party>(
-            color: tab.color,
-            icon: tab.icon,
-            emptyLabel: filters.isActive
-                ? 'No dealers match these filters'
-                : 'No dealers in your zones yet',
-            onClearFilters: filters.isActive
-                ? () => _applyFilters(tab.key, filters.cleared)
-                : null,
-            loading: _loadingRecords,
-            error: _dealersError,
-            scope: _scope,
-            onRetry: _loadRecords,
-            items: visibleParties(_dealers),
-            itemBuilder: (party) => _PartyGridTile(
-              party: party,
-              color: tab.color,
-              statusColor: _statusColor,
-            ),
-            onTap: (party) => _open(
-              PartyDetailScreen(partyId: party.id, initialParty: party),
+        final parties = _dealers
+            .where((p) =>
+                _matchesParty(p, filters) &&
+                marketingTextMatches(query, [p.displayName, p.phone, p.code]))
+            .toList();
+        final narrowed = filters.isActive || query.isNotEmpty;
+        return buildList(
+          error: _dealersError,
+          icon: tab.icon,
+          emptyLabel: narrowed
+              ? 'No dealers match these filters'
+              : 'No dealers in your zones yet',
+          count: parties.length,
+          narrowed: narrowed,
+          rowAt: (index) => MarketingPartyRow(
+            party: parties[index],
+            statusColor: _statusColor(parties[index].status),
+            onTap: () => _open(
+              PartyDetailScreen(
+                partyId: parties[index].id,
+                initialParty: parties[index],
+              ),
             ),
           ),
+          onClear: narrowed ? () => _clearNarrowing(tab.key, filters) : null,
         );
       default:
         final markets = _markets
             .where((m) =>
-                marketingStatusMatches(m.status, filters.status) &&
-                marketingTypeListMatches(m.productTypes, filters.type) &&
-                marketingAreaMatches(
-                  zoneId: m.zoneId,
-                  zoneName: m.zoneName,
-                  district: m.district,
-                  area: filters.area,
-                ))
+                _matchesMarket(m, filters) &&
+                marketingTextMatches(
+                    query, [m.displayName, m.code, m.locationLine]))
             .toList();
-        return _filteredGrid(
-          tabKey: tab.key,
-          filters: filters,
-          statusOptions: _partyStatusOptions,
-          typeOptions: marketingDerivedOptions(
-            _markets.expand((m) => m.productTypes),
+        final narrowed = filters.isActive || query.isNotEmpty;
+        return buildList(
+          error: _marketsError,
+          icon: tab.icon,
+          emptyLabel: narrowed
+              ? 'No markets match these filters'
+              : 'No markets in your zones yet',
+          count: markets.length,
+          narrowed: narrowed,
+          rowAt: (index) => MarketingMarketRow(
+            market: markets[index],
+            onTap: () => _open(MarketDetailScreen(market: markets[index])),
           ),
-          child: _RecordGrid<Market>(
-            color: tab.color,
-            icon: tab.icon,
-            emptyLabel: filters.isActive
-                ? 'No markets match these filters'
-                : 'No markets in your zones yet',
-            onClearFilters: filters.isActive
-                ? () => _applyFilters(tab.key, filters.cleared)
-                : null,
-            loading: _loadingRecords,
-            error: _marketsError,
-            scope: _scope,
-            onRetry: _loadRecords,
-            items: markets,
-            itemBuilder: (market) => _MarketGridTile(
-              market: market,
-              color: tab.color,
-            ),
-            onTap: (market) => _open(MarketDetailScreen(market: market)),
-          ),
+          onClear: narrowed ? () => _clearNarrowing(tab.key, filters) : null,
         );
     }
-  }
-
-  /// One tab's filter bar stacked over its grid.
-  Widget _filteredGrid({
-    required String tabKey,
-    required MarketingFilters filters,
-    required List<String> statusOptions,
-    required List<String> typeOptions,
-    required Widget child,
-  }) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter,
-            AppSpace.md,
-            AppSpace.gutter,
-            0,
-          ),
-          child: MarketingFilterBar(
-            filters: filters,
-            dimensions: const [
-              MarketingFilterDimension.status,
-              MarketingFilterDimension.type,
-              MarketingFilterDimension.area,
-            ],
-            options: {
-              MarketingFilterDimension.status: statusOptions,
-              MarketingFilterDimension.type: typeOptions,
-              MarketingFilterDimension.area: marketingAreaOptions(_scope),
-            },
-            onChanged: (next) => _applyFilters(tabKey, next),
-          ),
-        ),
-        Expanded(child: child),
-      ],
-    );
   }
 }
 
@@ -649,18 +771,16 @@ class _TabAction {
     required this.label,
     required this.icon,
     required this.create,
-    required this.view,
     required this.color,
   });
 
   /// Matches [AppPermissions.marketingReadPermissions] and
-  /// [AppPermissions.moduleCreatePermissions], so the tab, its grid and its
+  /// [AppPermissions.moduleCreatePermissions], so the tab, its list and its
   /// create button all resolve from the same key.
   final String key;
   final String label;
   final IconData icon;
   final String create;
-  final String view;
   final Color color;
 }
 
@@ -718,18 +838,17 @@ class _ZoneScopeNote extends StatelessWidget {
   }
 }
 
-/// Create / View-all for the selected tab, plus the Follow-ups tile that used to
-/// sit below the tabs.
+/// Create for the selected tab, plus the Follow-ups tile.
 ///
-/// Follow-ups moves in here rather than taking a row of grid height: it belongs
-/// to no single tab and has to stay reachable from all three.
+/// Follow-ups belongs to no single tab and has to stay reachable from all
+/// three. The old View-all pill is gone: each tab now *is* the full list, so a
+/// button opening a second copy of it no longer has a destination.
 class _HubActionBar extends StatelessWidget {
   const _HubActionBar({
     required this.controller,
     required this.labels,
     required this.permissions,
     required this.onCreate,
-    required this.onViewAll,
     required this.onDenied,
     required this.onFollowUps,
   });
@@ -738,14 +857,13 @@ class _HubActionBar extends StatelessWidget {
   final List<_TabAction> labels;
   final PermissionService permissions;
   final void Function(int index) onCreate;
-  final void Function(int index) onViewAll;
   final void Function(String tabKey) onDenied;
   final VoidCallback onFollowUps;
 
   @override
   Widget build(BuildContext context) {
-    // AnimatedBuilder on the controller so the pills re-label on swipe without
-    // rebuilding the whole screen body behind them.
+    // AnimatedBuilder on the controller so the pill re-labels on swipe without
+    // rebuilding the whole screen body behind it.
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
@@ -769,7 +887,6 @@ class _HubActionBar extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    flex: 3,
                     child: AppPillButton(
                       icon: Icons.add_rounded,
                       label: label.create,
@@ -782,20 +899,8 @@ class _HubActionBar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpace.xs),
-                  Expanded(
-                    flex: 3,
-                    child: AppPillButton(
-                      icon: Icons.list_alt_outlined,
-                      label: label.view,
-                      onTap: () => onViewAll(index),
-                      color: label.color,
-                      filled: false,
-                      dense: true,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.xs),
-                  // Fixed, so the two pills share the remaining width and the
-                  // Follow-ups target never moves as the labels change.
+                  // Fixed, so the Create pill takes the remaining width and the
+                  // Follow-ups target never moves as the label changes.
                   AppIconTile(
                     icon: AppIcons.note,
                     color: AppColors.warning,
@@ -808,291 +913,6 @@ class _HubActionBar extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// A scrollable, full-height grid of records for one tab.
-///
-/// Owns the tab's loading, error and empty states and its pull-to-refresh,
-/// because the grid is the scrollable here and `RefreshIndicator` has to wrap it.
-class _RecordGrid<T> extends StatelessWidget {
-  const _RecordGrid({
-    required this.color,
-    required this.icon,
-    required this.emptyLabel,
-    required this.loading,
-    required this.error,
-    required this.scope,
-    required this.onRetry,
-    required this.items,
-    required this.itemBuilder,
-    required this.onTap,
-    this.onClearFilters,
-  });
-
-  final Color color;
-  final IconData icon;
-  final String emptyLabel;
-  final bool loading;
-  final String? error;
-  final ZoneScope? scope;
-
-  /// Shared by the Retry button and the pull-to-refresh, and typed to return a
-  /// Future so it satisfies `RefreshCallback` directly.
-  final Future<void> Function() onRetry;
-  final List<T> items;
-  final Widget Function(T) itemBuilder;
-  final ValueChanged<T> onTap;
-
-  /// Set when the empty grid is the result of active filters rather than an
-  /// empty pool, so the empty state can offer the way out instead of telling the
-  /// officer nothing has been recorded.
-  final VoidCallback? onClearFilters;
-
-  @override
-  Widget build(BuildContext context) {
-    // These states replace the grid rather than sitting inside it, so they fill
-    // the tab instead of floating in a mostly empty scroll area.
-    if (loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: AppEmptyState(
-            icon: icon,
-            title: 'Could not load',
-            subtitle: error,
-            tone: AppEmptyTone.error,
-            // AppEmptyState takes a plain callback, so the async reload is
-            // fire-and-forget here; it already guards its own setState.
-            onRetry: () => onRetry(),
-          ),
-        ),
-      );
-    }
-    if (items.isEmpty) {
-      final filtered = onClearFilters != null;
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppEmptyState(
-                icon: icon,
-                title: emptyLabel,
-                subtitle: filtered
-                    ? 'Nothing in your zones matches these filters.'
-                    : (scope != null && !scope!.isEmpty)
-                        ? 'These zones have none recorded yet.'
-                        : 'Tap Add to create the first one.',
-              ),
-              if (filtered)
-                AppButton(
-                  label: 'Clear filters',
-                  icon: Icons.close_rounded,
-                  kind: AppButtonKind.secondary,
-                  expand: false,
-                  onPressed: onClearFilters,
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: onRetry,
-      color: color,
-      child: GridView.builder(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(
-            AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.lg),
-        // Max-cross-axis rather than a fixed count: two columns on a phone and
-        // three or four on a tablet, matching how the rest of the app is
-        // width-driven.
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 190,
-          mainAxisSpacing: AppSpace.sm,
-          crossAxisSpacing: AppSpace.sm,
-          // Taller than the old 0.78 so a cover photo fits the tile header
-          // without squeezing the text below it.
-          childAspectRatio: 0.68,
-        ),
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final item = items[index];
-          return InkWell(
-            onTap: () => onTap(item),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            child: itemBuilder(item),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _PartyGridTile extends StatelessWidget {
-  const _PartyGridTile({
-    required this.party,
-    required this.color,
-    required this.statusColor,
-  });
-
-  final Party party;
-  final Color color;
-  final Color Function(String?) statusColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final status = party.status;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border(left: BorderSide(color: color, width: 4)),
-        boxShadow: AppShadows.card,
-      ),
-      padding: const EdgeInsets.all(AppSpace.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The record's own uploads take over the tile header; the tinted
-          // icon row stays for records with no photos.
-          if (marketingPhotoUrls(party.attachments).isEmpty)
-            Row(
-              children: [
-                Icon(
-                  party.isFarm ? AppIcons.farms : AppIcons.store,
-                  size: 20,
-                  color: color,
-                ),
-                const Spacer(),
-                // AppIcons.* are getters, so this cannot be const.
-                AppIcon(
-                  AppIcons.chevron,
-                  size: 16,
-                  color: AppColors.inkFaint,
-                ),
-              ],
-            )
-          else
-            MarketingCover(attachments: party.attachments),
-          const SizedBox(height: AppSpace.xs),
-          Expanded(
-            child: Text(
-              party.displayName,
-              style: AppType.bodySm.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Text(
-            [
-              if (party.marketName != null) party.marketName!,
-              if (party.zoneName != null) party.zoneName!,
-            ].join(' · '),
-            style: AppType.micro.copyWith(color: AppColors.inkMuted),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            party.phone ?? party.code ?? 'No phone',
-            style: AppType.micro.copyWith(color: AppColors.inkFaint),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (status != null) ...[
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: statusColor(status).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                status,
-                style: AppType.micro.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: statusColor(status),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MarketGridTile extends StatelessWidget {
-  const _MarketGridTile({required this.market, required this.color});
-
-  final Market market;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border(left: BorderSide(color: color, width: 4)),
-        boxShadow: AppShadows.card,
-      ),
-      padding: const EdgeInsets.all(AppSpace.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (marketingPhotoUrls(market.attachments).isEmpty)
-            Row(
-              children: [
-                Icon(AppIcons.store, size: 20, color: color),
-                const Spacer(),
-                AppIcon(
-                  AppIcons.chevron,
-                  size: 16,
-                  color: AppColors.inkFaint,
-                ),
-              ],
-            )
-          else
-            MarketingCover(attachments: market.attachments),
-          const SizedBox(height: AppSpace.xs),
-          Expanded(
-            child: Text(
-              market.name,
-              style: AppType.bodySm.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Text(
-            market.code ?? 'No code',
-            style: AppType.micro.copyWith(color: AppColors.inkMuted),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            market.locationLine.isEmpty ? 'No location' : market.locationLine,
-            style: AppType.micro.copyWith(color: AppColors.inkFaint),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
     );
   }
 }

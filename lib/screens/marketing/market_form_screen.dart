@@ -641,7 +641,7 @@ class _MarketFormScreenState extends State<MarketFormScreen> {
       filterMarkets(_zoneMarkets, _search.text);
 
   /// Fetches the zone's markets once, then narrows them locally. Uses the same
-  /// zone filter as `MarketListScreen` so records filed before zone tagging
+  /// zone filter as the Markets hub tab so records filed before zone tagging
   /// existed are not dropped by a server-side `zone_id` filter.
   Future<void> _loadZoneMarkets() async {
     setState(() => _loadingMarkets = true);

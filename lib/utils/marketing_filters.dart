@@ -347,3 +347,18 @@ List<String> marketingDerivedOptions(Iterable<String?> values) {
   return ['All', ...sorted];
 }
 
+/// Case-insensitive "contains" search across the given values.
+///
+/// A blank query passes, so the same predicate can sit beside the pill filters
+/// without a separate branch. Null and blank values are skipped — a row with no
+/// phone or code must still match on its name.
+bool marketingTextMatches(String query, Iterable<String?> values) {
+  final wanted = query.trim().toLowerCase();
+  if (wanted.isEmpty) return true;
+  for (final value in values) {
+    final text = (value ?? '').trim().toLowerCase();
+    if (text.isNotEmpty && text.contains(wanted)) return true;
+  }
+  return false;
+}
+
